@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Watch & Purge Cache — an ultra-lightweight htop-style Linux memory monitor that safely drops kernel caches and shows how much memory was freed.",
   "bin": {
-    "wpcc": "./bin/wpcc.js"
+    "wpcc": "bin/wpcc.js"
   },
   "main": "./src/index.js",
   "repository": {
@@ -39,6 +39,5 @@
     "monitor",
     "ram"
   ],
-  "license": "MIT",
-  "dependencies": {}
+  "license": "MIT"
 }
