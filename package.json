@@ -1,0 +1,44 @@
+{
+  "name": "wpcc",
+  "version": "1.0.0",
+  "description": "Watch & Purge Cache — an ultra-lightweight htop-style Linux memory monitor that safely drops kernel caches and shows how much memory was freed.",
+  "bin": {
+    "wpcc": "./bin/wpcc.js"
+  },
+  "main": "./src/index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mahamudcu/wpcc.git"
+  },
+  "homepage": "https://github.com/mahamudcu/wpcc#readme",
+  "bugs": {
+    "url": "https://github.com/mahamudcu/wpcc/issues"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node ./bin/wpcc.js",
+    "test": "node ./test/run.js"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "keywords": [
+    "linux",
+    "memory",
+    "cache",
+    "drop_caches",
+    "pagecache",
+    "htop",
+    "tui",
+    "cli",
+    "monitor",
+    "ram"
+  ],
+  "license": "MIT",
+  "dependencies": {}
+}
