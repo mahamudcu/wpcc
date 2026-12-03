@@ -33,7 +33,7 @@ An **ultra-lightweight, htop-style memory monitor for Linux** that safely clears
 
 - Linux (Ubuntu, Debian, Fedora, Arch, and so on). On macOS and Windows, wpcc prints a clear message and exits.
 - Node.js 14 or newer.
-- Root (`sudo`) **only** for clearing caches, or a one-time `wpcc --setup`. Monitoring works for any user.
+- Nothing else to set up. Clearing caches needs root, so `wpcc` asks for your password through `sudo` when it needs it, like `apt` does. Monitoring works for any user.
 
 ## Installation
 
@@ -50,9 +50,7 @@ npx wpcc --no-clear
 ## Usage
 
 ```bash
-wpcc --setup         # one-time: allow cache clearing without sudo
-sudo wpcc            # clear caches now, then watch memory live
-wpcc                 # watch memory only (clearing needs root, and the UI tells you so)
+wpcc                 # asks for your sudo password, clears caches, then watches memory live
 wpcc --no-clear      # watch only, without clearing on launch
 wpcc --once          # print one snapshot and exit (useful in scripts)
 wpcc -i 2            # refresh every 2 seconds
@@ -62,7 +60,7 @@ wpcc -i 2            # refresh every 2 seconds
 |---|---|
 | `--no-clear` | Don't clear caches on launch |
 | `-i, --interval <sec>` | Refresh interval in seconds (default `1`, minimum `0.2`) |
-| `--setup` / `--unsetup` | Install or remove the passwordless rule for cache clearing (see below) |
+| `--setup` / `--unsetup` | Optional: install or remove a rule so clearing never asks for a password |
 | `--once` | Print a single snapshot and exit. This is also used automatically when output is piped. |
 | `--no-color` | Disable colors. The `NO_COLOR` environment variable is also honored. |
 | `-h, --help` | Show help |
@@ -76,29 +74,17 @@ wpcc -i 2            # refresh every 2 seconds
 | `r` | Refresh now |
 | `q` / `Ctrl+C` | Quit and restore the terminal |
 
-### Clear caches without sudo (recommended)
+### How the password prompt works
 
-Clearing caches needs root. Instead of typing `sudo` every time, run this once:
-
-```bash
-wpcc --setup
-```
-
-It asks for your password once and installs a tiny rule at `/etc/sudoers.d/wpcc`:
-
-```
-youruser ALL=(root) NOPASSWD: /usr/bin/tee /proc/sys/vm/drop_caches
-```
-
-That rule lets your user do **exactly one thing** as root without a password: write to `drop_caches`. After that, plain `wpcc` clears caches, and the bottom bar shows **● sudo rule: cache clearing enabled**. To remove the rule, run `wpcc --unsetup`.
-
-### "sudo: wpcc: command not found"?
-
-If you installed Node with **nvm** (or another per-user manager), `sudo` uses a different `PATH` and cannot find `node` or `wpcc`. Either use `wpcc --setup` (above), or keep your `PATH` when calling sudo:
+Only root can clear kernel caches. When you run `wpcc` as a normal user, it asks for your password through `sudo`, and **only this one command runs as root**:
 
 ```bash
-sudo env "PATH=$PATH" wpcc
+sh -c 'echo 3 > /proc/sys/vm/drop_caches'
 ```
+
+wpcc itself (Node.js) never runs as root. sudo remembers your password for a few minutes (15 by default), so pressing `c` again soon after won't ask again.
+
+**Optional: never get asked.** If you clear caches often, run `wpcc --setup` once. It installs a rule at `/etc/sudoers.d/wpcc` that lets your user write to `drop_caches` without a password, and nothing else. `wpcc --unsetup` removes it.
 
 ## How cache clearing works (and why it's safe)
 

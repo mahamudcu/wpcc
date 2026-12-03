@@ -2,7 +2,7 @@
 
 const os = require('os');
 const { readMemory, readUptime } = require('./meminfo');
-const { dropCaches, clearMethod } = require('./cache');
+const { dropCaches, clearMethod, needsPassword } = require('./cache');
 const { formatBytes, formatPercent, formatDuration, formatTime } = require('./format');
 const { version } = require('../package.json');
 
@@ -164,23 +164,27 @@ function clearBanner(state, c) {
       `  ${c.dim(`Session: ${state.clearCount} clear(s), ${formatBytes(state.totalFreed)} freed in total`)}`,
     ];
   }
-  if (r.reason === 'permission') {
+  if (r.reason === 'auth' || r.reason === 'permission') {
     return [
-      `  ${c.yellow(c.bold(`⚠ ${r.message}`))}`,
-      `  ${c.dim('Fix once and for all:  wpcc --setup   (then plain "wpcc" can clear caches)')}`,
+      `  ${c.yellow(c.bold(`⚠ ${r.message}`))}  ${c.dim(`at ${formatTime(r.at)}`)}`,
+      `  ${c.dim(state.interactive ? 'Press c to try again.' : 'Run wpcc in a terminal to enter your sudo password.')}`,
     ];
   }
   return [`  ${c.red(c.bold(`✖ ${r.message}`))}  ${c.dim(`at ${formatTime(r.at)}`)}`];
 }
 
+const METHOD_LABEL = {
+  root: '● root: cache clearing enabled ',
+  rule: '● passwordless rule: cache clearing enabled ',
+  sudo: '● cache clearing via sudo ',
+};
+
 function keyBar(state, cols, c) {
   const key = (k, label) => c.keyHint(` ${k} `) + ` ${label}  `;
   const left = key('c', 'Clear') + key('r', 'Refresh') + key('q', 'Quit');
-  const right = state.method === 'root'
-    ? c.green('● root: cache clearing enabled ')
-    : state.method === 'sudo'
-      ? c.green('● sudo rule: cache clearing enabled ')
-      : c.yellow('● Run "wpcc --setup" or sudo for cache clearing ');
+  const right = state.method
+    ? c.green(METHOD_LABEL[state.method])
+    : c.yellow('● sudo not found: run as root to clear caches ');
   return spread(left, right, cols);
 }
 
@@ -199,23 +203,29 @@ function createState(options) {
   };
 }
 
-function applyClear(state) {
-  const r = dropCaches();
+function applyClear(state, allowPrompt) {
+  const r = dropCaches({ method: state.method, allowPrompt });
   state.lastClear = r;
   if (r.ok) {
     state.clearCount += 1;
     state.totalFreed += r.freed;
     state.mem = r.after;
   }
-  state.method = clearMethod();
   return r;
 }
+
+const PASSWORD_NOTE = 'wpcc: clearing kernel caches needs root. sudo will ask for your password\n' +
+  '      (only "echo 3 > /proc/sys/vm/drop_caches" runs as root; Ctrl+C to cancel).\n';
 
 /** Non-interactive mode: print one snapshot and exit (used for --once or when piped). */
 function runOnce(options) {
   const c = makeColors(options.color && process.stdout.isTTY);
   const state = createState(options);
-  if (!options.noClear) applyClear(state);
+  if (!options.noClear) {
+    const canPrompt = !!process.stdin.isTTY;
+    if (canPrompt && needsPassword(state.method)) process.stderr.write(PASSWORD_NOTE);
+    applyClear(state, canPrompt);
+  }
   state.mem = readMemory();
   const cols = process.stdout.columns || 100;
   process.stdout.write(buildLines(state, cols, c).join('\n') + '\n');
@@ -230,9 +240,10 @@ function runInteractive(options) {
   const state = createState({ ...options, interactive: true });
   let timer = null;
   let closed = false;
+  let active = false; // true while the full-screen UI is shown
 
   const render = () => {
-    if (closed) return;
+    if (closed || !active) return;
     const cols = out.columns || 80;
     const rows = out.rows || 24;
     const lines = buildLines(state, cols, c).slice(0, Math.max(0, rows - 1));
@@ -252,13 +263,41 @@ function runInteractive(options) {
     render();
   };
 
+  // Enter / leave the full-screen UI. Leaving hands the terminal back so sudo
+  // can read a password; stdin is paused so Node doesn't swallow keystrokes.
+  const enterScreen = () => {
+    out.write(`${CSI}?1049h${CSI}?25l${CSI}2J`);
+    if (stdin.isTTY) stdin.setRawMode(true);
+    stdin.resume();
+    active = true;
+    timer = setInterval(refresh, options.interval);
+    render();
+  };
+  const leaveScreen = () => {
+    active = false;
+    clearInterval(timer);
+    out.write(`${CSI}0m${CSI}?25h${CSI}?1049l`);
+    if (stdin.isTTY) stdin.setRawMode(false);
+    stdin.pause();
+  };
+
+  /** Clear with a visible sudo password prompt (outside the full-screen UI). */
+  const clearWithPrompt = () => {
+    const wasActive = active;
+    if (wasActive) leaveScreen();
+    out.write(PASSWORD_NOTE);
+    applyClear(state, true);
+    if (wasActive && !closed) enterScreen();
+  };
+
   const clearNow = () => {
     if (state.clearing) return;
+    if (needsPassword(state.method)) return clearWithPrompt();
     state.clearing = true;
     render();
     // Let the "Clearing…" frame reach the terminal before the blocking sync.
     setTimeout(() => {
-      applyClear(state);
+      applyClear(state, false);
       state.clearing = false;
       refresh();
     }, 20);
@@ -267,9 +306,7 @@ function runInteractive(options) {
   const cleanup = () => {
     if (closed) return;
     closed = true;
-    clearInterval(timer);
-    out.write(`${CSI}0m${CSI}?25h${CSI}?1049l`); // reset style, show cursor, leave alt screen
-    if (stdin.isTTY) stdin.setRawMode(false);
+    if (active) leaveScreen();
     stdin.pause();
   };
 
@@ -289,11 +326,7 @@ function runInteractive(options) {
     process.exit(1);
   });
 
-  // Enter alt screen, hide cursor, clear.
-  out.write(`${CSI}?1049h${CSI}?25l${CSI}2J`);
-  stdin.setRawMode(true);
   stdin.setEncoding('utf8');
-  stdin.resume();
   stdin.on('data', (chunk) => {
     for (const ch of chunk) {
       if (ch === 'q' || ch === 'Q' || ch === '\u0003' || ch === '\u0004') return quit(0);
@@ -302,13 +335,16 @@ function runInteractive(options) {
     }
   });
   out.on('resize', () => {
+    if (!active) return;
     out.write(`${CSI}2J`);
     render();
   });
 
-  render();
-  if (!options.noClear) clearNow();
-  timer = setInterval(refresh, options.interval);
+  // Ask for the sudo password (if needed) before the full-screen UI starts.
+  const promptFirst = !options.noClear && needsPassword(state.method);
+  if (promptFirst) clearWithPrompt();
+  enterScreen();
+  if (!options.noClear && !promptFirst) clearNow();
 }
 
 module.exports = { runInteractive, runOnce, buildLines, truncate, visibleLength, makeColors };

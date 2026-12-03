@@ -1,6 +1,6 @@
 {
   "name": "wpcc",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Watch & Purge Cache — an ultra-lightweight htop-style Linux memory monitor that safely drops kernel caches and shows how much memory was freed.",
   "bin": {
     "wpcc": "bin/wpcc.js"
