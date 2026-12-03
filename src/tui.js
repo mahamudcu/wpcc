@@ -2,7 +2,7 @@
 
 const os = require('os');
 const { readMemory, readUptime } = require('./meminfo');
-const { dropCaches, canDropCaches, isRoot } = require('./cache');
+const { dropCaches, clearMethod } = require('./cache');
 const { formatBytes, formatPercent, formatDuration, formatTime } = require('./format');
 const { version } = require('../package.json');
 
@@ -167,7 +167,7 @@ function clearBanner(state, c) {
   if (r.reason === 'permission') {
     return [
       `  ${c.yellow(c.bold(`⚠ ${r.message}`))}`,
-      `  ${c.dim('Tip: if sudo cannot find node (nvm), use:  sudo env "PATH=$PATH" wpcc')}`,
+      `  ${c.dim('Fix once and for all:  wpcc --setup   (then plain "wpcc" can clear caches)')}`,
     ];
   }
   return [`  ${c.red(c.bold(`✖ ${r.message}`))}  ${c.dim(`at ${formatTime(r.at)}`)}`];
@@ -176,7 +176,11 @@ function clearBanner(state, c) {
 function keyBar(state, cols, c) {
   const key = (k, label) => c.keyHint(` ${k} `) + ` ${label}  `;
   const left = key('c', 'Clear') + key('r', 'Refresh') + key('q', 'Quit');
-  const right = state.canDrop ? c.green('● root: cache clearing enabled ') : c.yellow('● Run with sudo for cache clearing ');
+  const right = state.method === 'root'
+    ? c.green('● root: cache clearing enabled ')
+    : state.method === 'sudo'
+      ? c.green('● sudo rule: cache clearing enabled ')
+      : c.yellow('● Run "wpcc --setup" or sudo for cache clearing ');
   return spread(left, right, cols);
 }
 
@@ -191,7 +195,7 @@ function createState(options) {
     totalFreed: 0,
     noClear: !!options.noClear,
     interactive: !!options.interactive,
-    canDrop: canDropCaches(),
+    method: clearMethod(),
   };
 }
 
@@ -203,7 +207,7 @@ function applyClear(state) {
     state.totalFreed += r.freed;
     state.mem = r.after;
   }
-  state.canDrop = canDropCaches();
+  state.method = clearMethod();
   return r;
 }
 

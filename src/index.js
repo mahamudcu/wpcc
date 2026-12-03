@@ -10,12 +10,15 @@ much memory was freed, then keeps a live view of RAM, cache and swap.
 
 Usage:
   wpcc [options]
-  sudo wpcc              (root is required to clear caches)
+  wpcc --setup           One-time: allow cache clearing without sudo
 
 Options:
   --no-clear             Start without clearing caches (monitor only)
   -i, --interval <sec>   Refresh interval in seconds (default: 1, min: 0.2)
   --once                 Print a single snapshot and exit (no live UI)
+  --setup                Install a sudoers rule so "wpcc" can clear caches
+                         without sudo (allows only writing drop_caches)
+  --unsetup              Remove that sudoers rule
   --no-color             Disable colors (NO_COLOR is also honored)
   -h, --help             Show this help
   -v, --version          Show version
@@ -29,6 +32,8 @@ function parseArgs(argv) {
     noClear: false,
     interval: 1000,
     once: false,
+    setup: false,
+    unsetup: false,
     color: !('NO_COLOR' in process.env),
     help: false,
     version: false,
@@ -46,6 +51,8 @@ function parseArgs(argv) {
       case '-v': case '-V': case '--version': opts.version = true; break;
       case '--no-clear': opts.noClear = true; break;
       case '--once': opts.once = true; break;
+      case '--setup': opts.setup = true; break;
+      case '--unsetup': opts.unsetup = true; break;
       case '--no-color': opts.color = false; break;
       case '-i': case '--interval': {
         if (value === undefined) value = argv[++i];
@@ -80,6 +87,11 @@ function main(argv) {
       'It reads /proc/meminfo and uses /proc/sys/vm/drop_caches, which only exist on Linux.\n'
     );
     return 1;
+  }
+
+  if (opts.setup || opts.unsetup) {
+    const { setup, unsetup } = require('./setup');
+    return opts.setup ? setup() : unsetup();
   }
 
   const { runInteractive, runOnce } = require('./tui');
